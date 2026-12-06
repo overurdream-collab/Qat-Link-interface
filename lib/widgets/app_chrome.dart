@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-
 import '../theme/app_colors.dart';
+import '../theme/premium_tokens.dart';
 
 /// Fixed header shared by all merchant screens (RTL):
 /// profile / greeting on the right; settings, notifications, night mode
@@ -38,34 +38,42 @@ class AppTopBar extends StatelessWidget {
               border: Border.all(color: c.mint, width: 2),
             ),
             alignment: Alignment.center,
-            child: Icon(Icons.person_rounded, color: c.petrol, size: 24),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset(
+              context.premium.characterAsset,
+              width: 40,
+              height: 40,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              cacheWidth: (40 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+            ),
           ),
           const SizedBox(width: 7),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(greeting, style: TextStyle(
-                  color: c.muted, fontSize: 12, fontWeight: FontWeight.w600,
-                )),
+                Text(greeting,
+                    style: TextStyle(
+                      color: c.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    )),
                 Text(
                   accountName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: c.petrol, fontSize: 18, fontWeight: FontWeight.w900,
+                    color: c.link,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 3),
-          AppSquareIconButton(
-            icon: Icons.settings_rounded,
-            tooltip: 'الضبط',
-            onTap: onSettingsTap,
-          ),
-          const SizedBox(width: 5),
+          // In RTL visual order: notifications → theme → settings.
           AppSquareIconButton(
             icon: Icons.notifications_none_rounded,
             tooltip: 'التنبيهات',
@@ -76,6 +84,12 @@ class AppTopBar extends StatelessWidget {
             icon: isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             tooltip: isDark ? 'الوضع النهاري' : 'الوضع الليلي',
             onTap: onThemeTap,
+          ),
+          const SizedBox(width: 5),
+          AppSquareIconButton(
+            icon: Icons.settings_rounded,
+            tooltip: 'الضبط',
+            onTap: onSettingsTap,
           ),
         ],
       ),
@@ -102,7 +116,7 @@ class AppSquareIconButton extends StatelessWidget {
       message: tooltip,
       child: Material(
         color: c.card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
@@ -140,13 +154,14 @@ class AppBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
+      key: const Key('merchant_green_bottom_bar'),
       height: 73,
       decoration: BoxDecoration(
         color: c.card,
         border: Border(top: BorderSide(color: c.cardBorder)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: .06),
+            color: c.text.withValues(alpha: .06),
             blurRadius: 24,
             offset: const Offset(0, -7),
           ),
@@ -170,7 +185,8 @@ class AppBottomBar extends StatelessWidget {
                     child: const SizedBox(
                       height: 53,
                       width: 53,
-                      child: Icon(Icons.add_rounded, size: 31, color: Colors.white),
+                      child: Icon(Icons.add_rounded,
+                          size: 31, color: Colors.white),
                     ),
                   ),
                 ),
@@ -192,24 +208,28 @@ class AppBottomBar extends StatelessWidget {
   ) {
     final c = context.colors;
     final active = selectedIndex == index;
+    final navInk = active ? c.text : c.link;
     return Expanded(
       child: Semantics(
         button: true,
         selected: active,
         label: label,
+        excludeSemantics: true,
+        onTap: () => onSelect(index),
         child: InkWell(
           onTap: () => onSelect(index),
           borderRadius: BorderRadius.circular(18),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
             decoration: BoxDecoration(
-              color: active ? c.pale : Colors.transparent,
+              color:
+                  active ? c.pale.withValues(alpha: .38) : Colors.transparent,
               borderRadius: BorderRadius.circular(18),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 21, color: active ? c.petrol : c.muted),
+                Icon(icon, size: 21, color: navInk),
                 const SizedBox(height: 4),
                 FittedBox(
                   fit: BoxFit.scaleDown,
@@ -218,7 +238,7 @@ class AppBottomBar extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                      color: active ? c.petrol : c.muted,
+                      color: navInk,
                     ),
                   ),
                 ),
@@ -243,9 +263,12 @@ class AppSectionTitle extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(title, style: TextStyle(
-            fontSize: 14, fontWeight: FontWeight.w800, color: c.petrol,
-          )),
+          child: Text(title,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: c.text,
+              )),
         ),
         if (trailing != null) trailing!,
       ],
@@ -254,7 +277,10 @@ class AppSectionTitle extends StatelessWidget {
 }
 
 class AppSurface extends StatelessWidget {
-  const AppSurface({super.key, required this.child, this.padding = const EdgeInsets.all(16)});
+  const AppSurface(
+      {super.key,
+      required this.child,
+      this.padding = const EdgeInsets.all(16)});
   final Widget child;
   final EdgeInsetsGeometry padding;
 
@@ -266,7 +292,7 @@ class AppSurface extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: c.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(30),
         border: Border.all(color: c.cardBorder),
         boxShadow: AppColors.cardShadow,
       ),

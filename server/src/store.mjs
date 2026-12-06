@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { listMerchantContacts, listMerchantContactClaims } from './merchant_read.mjs';
 import { listCustomerRelationships } from './customer_relationships.mjs';
+import { listMerchantRelationships } from './merchant_relationships.mjs';
 import { FinancialLedgerService } from './ledger.mjs';
 import { Fin14BatchService } from './batch.mjs';
 import { Fin15AmendmentService } from './amendments.mjs';
 import { Fin16CreditService } from './credit_limits.mjs';
 import { Fin17SettlementService } from './settlements.mjs';
+import { BookingService } from './bookings.mjs';
+import { StorefrontService } from './storefront.mjs';
 import { ApiError, assertText, claimDigest, currency, decision, idempotencyKey, money, normalizePhone, page, uuid, encodeCursor, decodeCursor } from './validation.mjs';
 
 const conflict = (message) => new ApiError(409, 'conflict', message);
@@ -23,15 +26,18 @@ const verifiedJoin = `
        WHERE e.normalized_phone = c.normalized_phone AND e.revoked_at IS NULL) = 1`;
 
 export class Fin08Store {
-  constructor(pool, { cursorSecret }) {
+  constructor(pool, { cursorSecret, now }) {
     if (!cursorSecret || cursorSecret.length < 32) throw new Error('CURSOR_SECRET must have at least 32 characters');
     this.pool = pool;
     this.cursorSecret = cursorSecret;
+    this.now = typeof now === 'function' ? now : () => new Date();
     this.ledger = new FinancialLedgerService(this);
     this.batch = new Fin14BatchService(this);
     this.amendments = new Fin15AmendmentService(this);
     this.credit = new Fin16CreditService(this);
     this.settlements = new Fin17SettlementService(this);
+    this.bookings = new BookingService(this);
+    this.storefront = new StorefrontService(this);
   }
   async tx(fn) {
     const c = await this.pool.connect();
@@ -382,6 +388,9 @@ export class Fin08Store {
     });
   }
   // FIN-09 restoration reads use authenticated merchant identity, never client-supplied tenant IDs.
+  async listMerchantRelationships(actor, opts) {
+    return listMerchantRelationships(this.pool,this.cursorSecret,actor,opts);
+  }
   async listCustomerRelationships(actor, opts) {
     return listCustomerRelationships(this.pool,this.cursorSecret,actor,opts);
   }

@@ -6,11 +6,11 @@ const json = (res,status,payload)=> {
   res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
   res.end(JSON.stringify(payload));
 };
-async function readBody(req) {
+async function readBody(req, limit = 16384) {
   let size=0; const chunks=[];
   for await (const chunk of req) {
     size+=chunk.length;
-    if(size>16384) throw new ApiError(413,'request_too_large','Request is too large');
+    if(size>limit) throw new ApiError(413,'request_too_large','Request is too large');
     chunks.push(chunk);
   }
   if(!chunks.length) return {};
@@ -37,7 +37,9 @@ export function createApi({store,verify}) {
       const method=req.method;
       if(method==='POST' && req.headers['content-type']?.split(';')[0].trim()!=='application/json')
         throw new ApiError(415,'unsupported_media','Expected application/json');
-      const body=method==='POST'? await readBody(req) : {};
+      const body=method==='POST'
+        ? await readBody(req, path==='/v1/merchant/storefront' ? 28_000_000 : 16384)
+        : {};
       if(method==='POST' && path==='/v1/internal/merchant-profiles'){
         requireRole(actor,'identity_service');return json(res,200,await store.onboardMerchant(actor,body));
       }
@@ -61,12 +63,16 @@ export function createApi({store,verify}) {
       }
       if(method==='GET' && path==='/v1/merchant/contacts'){
         requireRole(actor,'merchant');
-        return json(res,200,await store.listContacts(actor,{limit:page(url.searchParams.get('limit')??undefined),cursor:url.searchParams.get('cursor')}));
+        return json(res,200,await store.listContacts(actor,{limit:page(url.searchParams.get('limit')??undefined),cursor:url.searchParams.get('cursor'),q:url.searchParams.get('q')}));
+      }
+      if(method==='GET' && path==='/v1/merchant/relationships'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.listMerchantRelationships(actor,{limit:page(url.searchParams.get('limit')??undefined),cursor:url.searchParams.get('cursor')}));
       }
       const merchantContactClaims=path.match(/^\/v1\/merchant\/contacts\/([\w-]+)\/claims$/);
       if(method==='GET' && merchantContactClaims){
         requireRole(actor,'merchant');
-        return json(res,200,await store.listContactClaims(actor,merchantContactClaims[1],{limit:page(url.searchParams.get('limit')??undefined),cursor:url.searchParams.get('cursor')}));
+        return json(res,200,await store.listContactClaims(actor,merchantContactClaims[1],{limit:page(url.searchParams.get('limit')??undefined),cursor:url.searchParams.get('cursor'),q:url.searchParams.get('q'),type:url.searchParams.get('type'),currency:url.searchParams.get('currency'),from:url.searchParams.get('from'),to:url.searchParams.get('to'),sort:url.searchParams.get('sort')}));
       }
       if(method==='GET' && path==='/v1/merchant/claims/summary'){
         requireRole(actor,'merchant');return json(res,200,await store.summary(actor));
@@ -197,6 +203,82 @@ export function createApi({store,verify}) {
       const policy=path.match(/^\/v1\/relationships\/([\w-]+)\/auto-approval$/);
       if(method==='GET' && policy){
         requireParticipant(actor);return json(res,200,await store.ledger.getAutoApproval(actor,policy[1]));
+      }
+      // Published storefront content. It is not financial data and never
+      // changes a debt, payment, booking, or consent decision.
+      if(method==='GET' && path==='/v1/merchant/storefront'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.storefront.merchant(actor));
+      }
+      if(method==='POST' && path==='/v1/merchant/storefront'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.storefront.save(actor,body));
+      }
+      if(method==='GET' && path==='/v1/customer/stores'){
+        requireRole(actor,'customer');
+        return json(res,200,await store.storefront.listPublic(actor,{
+          limit:page(url.searchParams.get('limit')??undefined)}));
+      }
+      const publicStore=path.match(/^\/v1\/customer\/stores\/([\w-]+)$/);
+      if(method==='GET' && publicStore){
+        requireRole(actor,'customer');
+        return json(res,200,await store.storefront.publicDetail(actor,publicStore[1]));
+      }
+      const customerStorefront=path.match(/^\/v1\/customer\/merchants\/([\w-]+)\/storefront$/);
+      if(method==='GET' && customerStorefront){
+        requireRole(actor,'customer');
+        return json(res,200,await store.storefront.customer(actor,customerStorefront[1]));
+      }
+      // Operational bookings. These routes never create a debt, payment,
+      // ledger entry, or customer financial consent.
+      if(method==='GET' && path==='/v1/merchant/booking-settings'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.bookings.settings(actor));
+      }
+      const customerMerchantSettings=path.match(/^\/v1\/customer\/merchants\/([\w-]+)\/booking-settings$/);
+      if(method==='GET' && customerMerchantSettings){
+        requireRole(actor,'customer');
+        return json(res,200,await store.bookings.customerMerchantSettings(
+          actor,customerMerchantSettings[1]));
+      }
+      if(method==='POST' && path==='/v1/merchant/booking-settings'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.bookings.updateSettings(actor,body));
+      }
+      if(method==='GET' && path==='/v1/merchant/bookings'){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.bookings.listMerchant(actor,{
+          day:url.searchParams.get('day'),
+          status:url.searchParams.get('status'),
+          limit:page(url.searchParams.get('limit')??undefined),
+          cursor:url.searchParams.get('cursor')}));
+      }
+      if(method==='POST' && path==='/v1/merchant/bookings'){
+        requireRole(actor,'merchant');
+        const result=await store.bookings.createMerchant(actor,body,req.headers['idempotency-key']);
+        return json(res,result.replayed?200:201,{...result.booking,replayed:result.replayed});
+      }
+      const merchantBookingStatus=path.match(/^\/v1\/merchant\/bookings\/([\w-]+)\/status$/);
+      if(method==='POST' && merchantBookingStatus){
+        requireRole(actor,'merchant');
+        return json(res,200,await store.bookings.updateMerchantStatus(actor,merchantBookingStatus[1],body));
+      }
+      if(method==='GET' && path==='/v1/customer/bookings'){
+        requireRole(actor,'customer');
+        return json(res,200,await store.bookings.listCustomer(actor,{
+          status:url.searchParams.get('status'),
+          limit:page(url.searchParams.get('limit')??undefined),
+          cursor:url.searchParams.get('cursor')}));
+      }
+      if(method==='POST' && path==='/v1/customer/bookings'){
+        requireRole(actor,'customer');
+        const result=await store.bookings.createCustomer(actor,body,req.headers['idempotency-key']);
+        return json(res,result.replayed?200:201,{...result.booking,replayed:result.replayed});
+      }
+      const customerBookingCancel=path.match(/^\/v1\/customer\/bookings\/([\w-]+)\/cancel$/);
+      if(method==='POST' && customerBookingCancel){
+        requireRole(actor,'customer');
+        return json(res,200,await store.bookings.cancelCustomer(actor,customerBookingCancel[1]));
       }
       throw new ApiError(404,'not_found','Not found');
     }catch(err){
